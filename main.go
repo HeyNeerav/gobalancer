@@ -1,22 +1,45 @@
 package main
 
-import "fmt"
-import "net"
+import (
+	"fmt"
+	"net"
+	"bufio"
+	"strings"
+	"log"
+)
 
 func handleConnection(conn net.Conn) {
-	fmt.Println("Connection handled")
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+	message, err := reader.ReadString('\n')
+	if err != nil {
+		log.Printf("Read error: %v", err)
+		return
+	}
+
+	ackMsg := strings.TrimSpace(message) 
+	response := fmt.Sprintf("ACK: %s\n", ackMsg)
+	_, err = conn.Write([]byte(response))
+	if err != nil {
+			log.Printf("Server write error: %v", err)
+	}
+
 }
 
 func main() {
-	ln, err := net.Listen("tcp", "127.0.0.1:1234")
+	ln, err := net.Listen("tcp", ":1234")
 	if (err != nil) {
-		fmt.Println("Error:", err)
+		log.Println("Error:", err)
 	}
+
+	defer ln.Close()
 
 	for {
 		conn, err := ln.Accept()
 		if (err != nil) {
-			fmt.Println("Error:", err)
+			log.Println("Error:", err)
+			continue
 		}
 
 		go handleConnection(conn)

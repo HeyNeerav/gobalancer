@@ -10,14 +10,26 @@ func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
 	buff := make([]byte, 1024)
+
+	backendConn, backendErr := net.Dial("tcp", "localhost:1235")
+	if backendErr != nil {
+		log.Printf("Backend connection error: %v", backendErr)
+		return
+	}
+
+	log.Printf("Connected to backend: %s", backendConn.RemoteAddr())
+
+	defer backendConn.Close()
+
+
 	for {
 		n, err := conn.Read(buff)
 
 		if n > 0 {
 			message := buff[:n]
-			_, err = conn.Write(message)
-			if err != nil {
-				log.Printf("Server write error: %v", err)
+			_, writeErr := conn.Write(message)
+			if writeErr != nil {
+				log.Printf("Server write error: %v", writeErr)
 				return
 			}
 		}
@@ -36,6 +48,8 @@ func main() {
 	if (err != nil) {
 		log.Fatal(err)
 	}
+
+	log.Printf("Listening on %s", ln.Addr().String())
 
 	defer ln.Close()
 

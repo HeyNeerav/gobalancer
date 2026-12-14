@@ -4,43 +4,47 @@ import (
 	"net"
 	"io"
 	"log"
+	"sync"
+	"errors"
+	"syscall"
 )
 
-func handleConnection(conn net.Conn) {
-	defer conn.Close()
+type closeWriter interface {
+	CloseWrite() error
+}
 
-	buff := make([]byte, 1024)
+func isClosedConnErr(err error) bool {
+	return errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ENOTCONN)
+}
 
-	backendConn, backendErr := net.Dial("tcp", "localhost:1235")
-	if backendErr != nil {
-		log.Printf("Backend connection error: %v", backendErr)
-		return
+func proxy(src, dst net.Conn, wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	_, copyErr := io.Copy(dst, src)
+
+	if halfConn, ok := dst.(closeWriter); ok {
+		cwErr := halfConn.CloseWrite()
+		if cwErr != nil && !isClosedConnErr(cwErr) {
+			log.Printf("CloseWrite error: %v", cwErr)
+		}
 	}
 
-	log.Printf("Connected to backend: %s", backendConn.RemoteAddr())
+	if copyErr != nil && !isClosedConnErr(copyErr) {
+		log.Printf("Copy error (%s -> %s): %v", src.RemoteAddr(), dst.RemoteAddr(), copyErr)
+	}
+}
 
+func handleConnection(clientConn net.Conn , backendConn net.Conn) {
+	defer clientConn.Close()
 	defer backendConn.Close()
 
+	var wg sync.WaitGroup
+	wg.Add(2)
 
-	for {
-		n, err := conn.Read(buff)
+	go proxy(backendConn, clientConn, &wg)
+	go proxy(clientConn, backendConn, &wg)
 
-		if n > 0 {
-			message := buff[:n]
-			_, writeErr := conn.Write(message)
-			if writeErr != nil {
-				log.Printf("Server write error: %v", writeErr)
-				return
-			}
-		}
-
-		if err != nil {
-			if err != io.EOF {
-				log.Printf("Read error: %v", err)
-			}
-			return
-		}
-	}
+	wg.Wait()
 }
 
 func main() {
@@ -54,12 +58,20 @@ func main() {
 	defer ln.Close()
 
 	for {
-		conn, err := ln.Accept()
-		if (err != nil) {
-			log.Println("Error:", err)
+		clientConn, clientErr := ln.Accept()
+		if (clientErr != nil) {
+			log.Println("Error:", clientErr)
 			continue
 		}
 
-		go handleConnection(conn)
+		backendConn, backendErr := net.Dial("tcp", "localhost:1235")
+		if backendErr != nil {
+			log.Printf("Backend connection error: %v", backendErr)
+
+			clientConn.Close()
+			continue
+		}
+
+		go handleConnection(clientConn, backendConn)
 	}
 }

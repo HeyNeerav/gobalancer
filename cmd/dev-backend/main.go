@@ -2,6 +2,7 @@ package main
 
 import (
 	"net"
+	"io"
 	"log"
 )
 
@@ -9,6 +10,28 @@ func handleConnection(conn net.Conn) {
 	defer conn.Close()
 
 	log.Printf("Backend: Accepted connection from %s", conn.RemoteAddr().String())
+
+	buff := make([]byte, 1024)
+
+	for {
+		n, err := conn.Read(buff)
+
+		if n > 0 {
+			message := buff[:n]
+			_, writeErr := conn.Write(message)
+			if writeErr != nil {
+				log.Printf("Server write error: %v", writeErr)
+				return
+			}
+		}
+
+		if err != nil {
+			if err != io.EOF {
+				log.Printf("Read error: %v", err)
+			}
+			return
+		}
+	}
 }
 
 func main() {

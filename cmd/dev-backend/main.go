@@ -1,11 +1,11 @@
 package main
 
 import (
-	"net"
-	"io"
-	"log"
 	"flag"
 	"fmt"
+	"io"
+	"log"
+	"net"
 )
 
 func handleConnection(conn net.Conn, prefix string) {
@@ -44,7 +44,7 @@ func main() {
 	prefix := fmt.Sprintf("Backend %d: ", *id)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
-	if (err != nil) {
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -56,7 +56,7 @@ func main() {
 
 	for {
 		conn, err := ln.Accept()
-		if (err != nil) {
+		if err != nil {
 			log.Println("Error:", err)
 			continue
 		}

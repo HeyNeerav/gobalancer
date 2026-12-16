@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -18,8 +17,8 @@ func main() {
 
 	var backends []*backend.Backend
 
-	for i:=range 3 {
-		addr := "127.0.0.1:" + strconv.Itoa(1235 + i)
+	for i := range 3 {
+		addr := "127.0.0.1:" + strconv.Itoa(1235+i)
 		backends = append(backends, backend.NewBackend(addr, true))
 	}
 

@@ -3,7 +3,7 @@ package balancer
 import (
 	"errors"
 	"sync/atomic"
-	
+
 	"github.com/HeyNeerav/gobalancer/internal/backend"
 )
 
@@ -14,7 +14,7 @@ type RoundRobin struct {
 
 func NewRoundRobin(backends []*backend.Backend) (*RoundRobin, error) {
 	if len(backends) == 0 {
-		return nil, errors.New("no backends available") 
+		return nil, errors.New("no backends available")
 	}
 
 	return &RoundRobin{
@@ -35,11 +35,11 @@ func (rr *RoundRobin) Next() (*backend.Backend, error) {
 
 	start := rr.counter.Add(1) - 1
 
-	for i:=range n {
+	for i := range n {
 		selected := int((start + i) % n)
 		b := rr.backends[selected]
 
-		if (b.Alive.Load()){
+		if b.Alive.Load() {
 			return b, nil
 		}
 

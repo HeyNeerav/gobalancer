@@ -3,8 +3,8 @@ package backend
 import "sync/atomic"
 
 type Backend struct {
-	Addr         string
-	Alive        atomic.Bool
+	Addr  string
+	Alive atomic.Bool
 }
 
 func NewBackend(addr string, alive bool) *Backend {

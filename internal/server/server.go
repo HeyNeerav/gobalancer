@@ -1,14 +1,14 @@
 package server
 
 import (
+	"errors"
 	"log"
 	"net"
 	"sync"
-	"errors"
 	"syscall"
 
+	"github.com/HeyNeerav/gobalancer/internal/backend"
 	"github.com/HeyNeerav/gobalancer/internal/proxy"
-	"github.com/HeyNeerav/gobalancer/internal/backend"	
 )
 
 type Balancer interface {
@@ -17,7 +17,7 @@ type Balancer interface {
 }
 
 type Server struct {
-	addr    string
+	addr     string
 	balancer Balancer
 }
 

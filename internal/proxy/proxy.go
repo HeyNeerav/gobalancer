@@ -1,11 +1,11 @@
 package proxy
 
 import (
+	"errors"
 	"io"
 	"log"
 	"net"
 	"sync"
-	"errors"
 	"syscall"
 )
 

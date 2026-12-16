@@ -26,11 +26,20 @@ func (rr *RoundRobin) Len() int {
 	return len(rr.backends)
 }
 
-func (rr *RoundRobin) Next() (*backend.Backend, error) {
+func (rr *RoundRobin) MarkUnhealthy(addr string) {
+	for _, b := range rr.backends {
+		if b.Addr == addr {
+			b.Alive.Store(false)
+			return
+		}
+	}
+}
+
+func (rr *RoundRobin) Next() (string, error) {
 	n := uint64(len(rr.backends))
 
 	if n == 0 {
-		return nil, errors.New("no backends available")
+		return "", errors.New("no backends available")
 	}
 
 	start := rr.counter.Add(1) - 1
@@ -40,10 +49,10 @@ func (rr *RoundRobin) Next() (*backend.Backend, error) {
 		b := rr.backends[selected]
 
 		if b.Alive.Load() {
-			return b, nil
+			return b.Addr, nil
 		}
 
 	}
 
-	return nil, errors.New("no backends available")
+	return "", errors.New("no backends available")
 }

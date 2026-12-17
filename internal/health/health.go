@@ -5,6 +5,7 @@ import (
 	"log"
 	"net"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/HeyNeerav/gobalancer/internal/backend"
@@ -13,6 +14,7 @@ import (
 type Checker struct {
 	backends []*backend.Backend
 
+	wg       sync.WaitGroup
 	interval time.Duration
 	timeout  time.Duration
 }
@@ -22,6 +24,7 @@ func NewChecker(backends []*backend.Backend, interval, timeout time.Duration) *C
 		backends: slices.Clone(backends),
 		interval: interval,
 		timeout:  timeout,
+		wg:       sync.WaitGroup{},
 	}
 }
 
@@ -51,7 +54,9 @@ func (c *Checker) checkBackend(ctx context.Context, b *backend.Backend) {
 func (c *Checker) Start(ctx context.Context) {
 
 	for _, b := range c.backends {
+		c.wg.Add(1)
 		go func(b *backend.Backend) {
+			defer c.wg.Done()
 			ticker := time.NewTicker(c.interval)
 			defer ticker.Stop()
 
@@ -68,4 +73,8 @@ func (c *Checker) Start(ctx context.Context) {
 		}(b)
 	}
 
+}
+
+func (c *Checker) Wait() {
+	c.wg.Wait()
 }

@@ -12,9 +12,11 @@ type RoundRobin struct {
 	counter  atomic.Uint64
 }
 
+var ErrNoBackends = errors.New("no backends available")
+
 func NewRoundRobin(backends []*backend.Backend) (*RoundRobin, error) {
 	if len(backends) == 0 {
-		return nil, errors.New("no backends available")
+		return nil, ErrNoBackends
 	}
 
 	return &RoundRobin{
@@ -39,7 +41,7 @@ func (rr *RoundRobin) Next() (string, error) {
 	n := uint64(len(rr.backends))
 
 	if n == 0 {
-		return "", errors.New("no backends available")
+		return "", ErrNoBackends
 	}
 
 	start := rr.counter.Add(1) - 1
@@ -54,5 +56,5 @@ func (rr *RoundRobin) Next() (string, error) {
 
 	}
 
-	return "", errors.New("no backends available")
+	return "", ErrNoBackends
 }

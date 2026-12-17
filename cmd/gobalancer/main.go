@@ -41,7 +41,10 @@ func main() {
 
 	srv := server.New(listenAddr, rr)
 	if err := srv.Run(ctx); err != nil {
-		log.Fatal(err)
+		log.Printf("Server error: %v", err)
+		stop()
+		ch.Wait()
+		os.Exit(1)
 	}
 
 	ch.Wait()

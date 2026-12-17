@@ -22,14 +22,13 @@ func main() {
 		backends = append(backends, backend.NewBackend(addr, true))
 	}
 
-	rr, rrErr := balancer.NewRoundRobin(backends)
-	if rrErr != nil {
-		log.Fatal(rrErr)
+	rr, err := balancer.NewRoundRobin(backends)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	srv := server.New(listenAddr, rr)
-	srvErr := srv.Run()
-	if srvErr != nil {
-		log.Fatal(srvErr)
+	if err := srv.Run(); err != nil {
+		log.Fatal(err)
 	}
 }

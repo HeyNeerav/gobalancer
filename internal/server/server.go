@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net"
@@ -34,11 +35,20 @@ const (
 	dialAttempts = 3
 )
 
-func (s *Server) Run() error {
+func (s *Server) Run(ctx context.Context) error {
+	var wg sync.WaitGroup
+
 	ln, err := net.Listen("tcp", s.addr)
 	if err != nil {
 		return err
 	}
+
+	go func() {
+		<-ctx.Done()
+		log.Printf("Shutting down server on %s", ln.Addr())
+		ln.Close()
+	}()
+
 	defer ln.Close()
 
 	log.Printf("Listening on %s", ln.Addr())
@@ -46,11 +56,17 @@ func (s *Server) Run() error {
 	for {
 		clientConn, err := ln.Accept()
 		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+
 			log.Printf("Accept error: %v", err)
 			continue
 		}
 
-		go dialBackend(clientConn, s.balancer)
+		wg.Go(func() {
+			dialBackend(ctx, clientConn, s.balancer)
+		})
 	}
 
 }
@@ -68,7 +84,7 @@ func isBackendDownErr(err error) bool {
 		errors.Is(err, syscall.EHOSTDOWN)
 }
 
-func dialBackend(clientConn net.Conn, b Balancer) {
+func dialBackend(ctx context.Context, clientConn net.Conn, b Balancer) {
 	defer clientConn.Close()
 
 	for range dialAttempts {
@@ -82,19 +98,27 @@ func dialBackend(clientConn net.Conn, b Balancer) {
 			return
 		}
 
-		backendConn, err := net.DialTimeout("tcp", addr, dialTimeout)
-		if err == nil {
-			log.Printf("Connected client to backend %s", addr)
-			handleConnection(clientConn, backendConn)
-			return
+		d := net.Dialer{Timeout: dialTimeout}
+
+		backendConn, err := d.DialContext(ctx, "tcp", addr)
+
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+
+			log.Printf("Connection to backend %s failed: %v", addr, err)
+
+			if isBackendDownErr(err) {
+				log.Printf("Marking backend %s as unhealthy", addr)
+				b.MarkUnhealthy(addr)
+			}
+
+			continue
 		}
 
-		log.Printf("Connection to backend %s failed: %v", addr, err)
-
-		if isBackendDownErr(err) {
-			log.Printf("Marking backend %s as unhealthy", addr)
-			b.MarkUnhealthy(addr)
-		}
+		handleConnection(clientConn, backendConn)
+		return
 	}
 
 	log.Printf("No available backend for client %s", clientConn.RemoteAddr())

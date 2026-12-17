@@ -129,17 +129,14 @@ func handleConnection(clientConn, backendConn net.Conn) {
 	defer backendConn.Close()
 
 	var wg sync.WaitGroup
-	wg.Add(2)
 
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		proxy.Proxy(backendConn, clientConn)
-	}()
+	})
 
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		proxy.Proxy(clientConn, backendConn)
-	}()
+	})
 
 	wg.Wait()
 }

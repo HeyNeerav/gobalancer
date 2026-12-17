@@ -24,7 +24,6 @@ func NewChecker(backends []*backend.Backend, interval, timeout time.Duration) *C
 		backends: slices.Clone(backends),
 		interval: interval,
 		timeout:  timeout,
-		wg:       sync.WaitGroup{},
 	}
 }
 

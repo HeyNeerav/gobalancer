@@ -2,6 +2,7 @@ package balancer
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 
 	"github.com/HeyNeerav/gobalancer/internal/backend"
@@ -20,7 +21,7 @@ func NewRoundRobin(backends []*backend.Backend) (*RoundRobin, error) {
 	}
 
 	return &RoundRobin{
-		backends: backends,
+		backends: slices.Clone(backends),
 	}, nil
 }
 

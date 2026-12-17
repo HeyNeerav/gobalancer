@@ -1,3 +1,3 @@
-module github.com/HeyNeerav/gobalancer
+module github.com/heyneerav/gobalancer
 
 go 1.27.1

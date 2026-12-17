@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/HeyNeerav/gobalancer/internal/backend"
+	"github.com/heyneerav/gobalancer/internal/backend"
 )
 
 type Checker struct {

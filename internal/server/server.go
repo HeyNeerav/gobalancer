@@ -9,8 +9,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/HeyNeerav/gobalancer/internal/balancer"
-	"github.com/HeyNeerav/gobalancer/internal/proxy"
+	"github.com/heyneerav/gobalancer/internal/balancer"
+	"github.com/heyneerav/gobalancer/internal/proxy"
 )
 
 type Balancer interface {

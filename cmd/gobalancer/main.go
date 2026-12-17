@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/HeyNeerav/gobalancer/internal/backend"
-	"github.com/HeyNeerav/gobalancer/internal/balancer"
-	"github.com/HeyNeerav/gobalancer/internal/health"
-	"github.com/HeyNeerav/gobalancer/internal/server"
+	"github.com/heyneerav/gobalancer/internal/backend"
+	"github.com/heyneerav/gobalancer/internal/balancer"
+	"github.com/heyneerav/gobalancer/internal/health"
+	"github.com/heyneerav/gobalancer/internal/server"
 )
 
 const (

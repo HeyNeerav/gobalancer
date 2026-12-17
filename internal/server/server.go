@@ -57,6 +57,7 @@ func (s *Server) Run(ctx context.Context) error {
 		clientConn, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
+				wg.Wait()
 				return nil
 			}
 

@@ -1,11 +1,17 @@
 package main
 
 import (
+	"context"
 	"log"
+	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
+	"time"
 
 	"github.com/HeyNeerav/gobalancer/internal/backend"
 	"github.com/HeyNeerav/gobalancer/internal/balancer"
+	"github.com/HeyNeerav/gobalancer/internal/health"
 	"github.com/HeyNeerav/gobalancer/internal/server"
 )
 
@@ -21,6 +27,12 @@ func main() {
 		addr := "127.0.0.1:" + strconv.Itoa(1235+i)
 		backends = append(backends, backend.NewBackend(addr, true))
 	}
+
+	ch := health.NewChecker(backends, 5*time.Second, 2*time.Second)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ch.Start(ctx)
 
 	rr, err := balancer.NewRoundRobin(backends)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"sync"
 	"syscall"
 )
 
@@ -18,10 +17,9 @@ func isClosedConnErr(err error) bool {
 		errors.Is(err, syscall.ENOTCONN)
 }
 
-func Proxy(src, dst net.Conn, wg *sync.WaitGroup) {
-	defer wg.Done()
+func Proxy(src, dst net.Conn) {
 
-	_, copyErr := io.Copy(dst, src)
+	_, err := io.Copy(dst, src)
 
 	if halfConn, ok := dst.(closeWriter); ok {
 		if err := halfConn.CloseWrite(); err != nil && !isClosedConnErr(err) {
@@ -29,12 +27,12 @@ func Proxy(src, dst net.Conn, wg *sync.WaitGroup) {
 		}
 	}
 
-	if copyErr != nil && !isClosedConnErr(copyErr) {
+	if err != nil && !isClosedConnErr(err) {
 		log.Printf(
 			"Copy error (%s -> %s): %v",
 			src.RemoteAddr(),
 			dst.RemoteAddr(),
-			copyErr,
+			err,
 		)
 	}
 }

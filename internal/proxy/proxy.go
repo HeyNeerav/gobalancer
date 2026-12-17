@@ -14,7 +14,9 @@ type closeWriter interface {
 
 func isClosedConnErr(err error) bool {
 	return errors.Is(err, net.ErrClosed) ||
-		errors.Is(err, syscall.ENOTCONN)
+		errors.Is(err, syscall.ENOTCONN) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET)
 }
 
 func Proxy(src, dst net.Conn) {

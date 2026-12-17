@@ -25,10 +25,6 @@ func NewRoundRobin(backends []*backend.Backend) (*RoundRobin, error) {
 	}, nil
 }
 
-func (rr *RoundRobin) Len() int {
-	return len(rr.backends)
-}
-
 func (rr *RoundRobin) MarkUnhealthy(addr string) {
 	for _, b := range rr.backends {
 		if b.Addr == addr {

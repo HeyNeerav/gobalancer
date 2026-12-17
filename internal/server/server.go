@@ -6,14 +6,15 @@ import (
 	"net"
 	"sync"
 	"syscall"
+	"time"
 
-	"github.com/HeyNeerav/gobalancer/internal/backend"
+	"github.com/HeyNeerav/gobalancer/internal/balancer"
 	"github.com/HeyNeerav/gobalancer/internal/proxy"
 )
 
 type Balancer interface {
-	Next() (*backend.Backend, error)
-	Len() int
+	Next() (string, error)
+	MarkUnhealthy(addr string)
 }
 
 type Server struct {
@@ -27,6 +28,11 @@ func New(addr string, b Balancer) *Server {
 		balancer: b,
 	}
 }
+
+const (
+	dialTimeout  = 2 * time.Second
+	dialAttempts = 3
+)
 
 func (s *Server) Run() error {
 	ln, err := net.Listen("tcp", s.addr)
@@ -46,29 +52,48 @@ func (s *Server) Run() error {
 
 		go dialBackend(clientConn, s.balancer)
 	}
+
+}
+
+func isBackendDownErr(err error) bool {
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+
+	return errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EHOSTUNREACH) ||
+		errors.Is(err, syscall.ENETUNREACH) ||
+		errors.Is(err, syscall.EHOSTDOWN)
 }
 
 func dialBackend(clientConn net.Conn, b Balancer) {
 	defer clientConn.Close()
 
-	for range b.Len() {
-		selectedBackend, err := b.Next()
+	for range dialAttempts {
+		addr, err := b.Next()
+
 		if err != nil {
+			if errors.Is(err, balancer.ErrNoBackends) {
+				break
+			}
 			log.Printf("Backend selection error: %v", err)
 			return
 		}
 
-		backendConn, err := net.Dial("tcp", selectedBackend.Addr)
+		backendConn, err := net.DialTimeout("tcp", addr, dialTimeout)
 		if err == nil {
-			log.Printf("Connected client to backend %s", selectedBackend.Addr)
+			log.Printf("Connected client to backend %s", addr)
 			handleConnection(clientConn, backendConn)
 			return
 		}
 
-		log.Printf("Connection to backend %s failed: %v", selectedBackend.Addr, err)
+		log.Printf("Connection to backend %s failed: %v", addr, err)
 
-		if errors.Is(err, syscall.ECONNREFUSED) {
-			selectedBackend.Alive.Store(false)
+		if isBackendDownErr(err) {
+			log.Printf("Marking backend %s as unhealthy", addr)
+			b.MarkUnhealthy(addr)
 		}
 	}
 
@@ -81,8 +106,15 @@ func handleConnection(clientConn, backendConn net.Conn) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	go proxy.Proxy(backendConn, clientConn, &wg)
-	go proxy.Proxy(clientConn, backendConn, &wg)
+	go func() {
+		defer wg.Done()
+		proxy.Proxy(backendConn, clientConn)
+	}()
+
+	go func() {
+		defer wg.Done()
+		proxy.Proxy(clientConn, backendConn)
+	}()
 
 	wg.Wait()
 }

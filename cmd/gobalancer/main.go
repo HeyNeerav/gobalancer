@@ -40,7 +40,10 @@ func main() {
 	}
 
 	srv := server.New(listenAddr, rr)
-	if err := srv.Run(); err != nil {
+	if err := srv.Run(ctx); err != nil {
 		log.Fatal(err)
 	}
+
+	ch.Wait()
+	log.Println("Shutdown Completed")
 }

@@ -28,7 +28,11 @@ func main() {
 		backends = append(backends, backend.NewBackend(addr, true))
 	}
 
-	ch := health.NewChecker(backends, 5*time.Second, 2*time.Second, 3, 2)
+	ch, err := health.NewChecker(backends, 5*time.Second, 2*time.Second, 3, 2)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

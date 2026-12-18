@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,31 +47,53 @@ func TestNewCheckerValidation(t *testing.T) {
 	}
 }
 
-func TestCheckerMarksUnhealthyAndRecovers(t *testing.T) {
+func TestCheckerTCPProbe(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to listen: %v", err)
 	}
 
-	addr := ln.Addr().String()
-
-	b := backend.NewBackend(addr, true)
-	ctx, cancel := context.WithCancel(t.Context())
-
-	ch, err := NewChecker([]*backend.Backend{b}, 20*time.Millisecond, 50*time.Millisecond, 2, 2)
+	b := backend.NewBackend(ln.Addr().String(), true)
+	ch, err := NewChecker([]*backend.Backend{b}, 50*time.Millisecond, 200*time.Millisecond, 2, 2)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	ch.Start(ctx)
 
-	defer ch.Wait()
-	defer cancel()
+	if err := ch.probe(t.Context(), b); err != nil {
+		t.Fatalf("expected probe to succeed against open listener, got: %v", err)
+	}
 
 	_ = ln.Close()
 
+	if err := ch.probe(t.Context(), b); err == nil {
+		t.Fatal("expected probe to fail against closed listener")
+	}
+}
+
+func TestCheckerMarksUnhealthyAndRecovers(t *testing.T) {
+	var healthy atomic.Bool
+	healthy.Store(false)
+
+	b := backend.NewBackend("127.0.0.1:0", true)
+	ch, err := NewChecker([]*backend.Backend{b}, 15*time.Millisecond, 50*time.Millisecond, 2, 2)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	ch.probeFn = func(_ context.Context, _ *backend.Backend) error {
+		if healthy.Load() {
+			return nil
+		}
+		return errors.New("probe failed")
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	ch.Start(ctx)
+	defer ch.Wait()
+	defer cancel()
+
 	waitForState := func(want bool, deadline time.Duration) error {
 		timeout := time.After(deadline)
-		tick := time.NewTicker(10 * time.Millisecond)
+		tick := time.NewTicker(5 * time.Millisecond)
 		defer tick.Stop()
 
 		for {
@@ -83,24 +106,17 @@ func TestCheckerMarksUnhealthyAndRecovers(t *testing.T) {
 				}
 			}
 		}
-
 	}
 
 	if err := waitForState(false, 500*time.Millisecond); err != nil {
 		t.Fatalf("failed to wait for backend to become unhealthy: %v", err)
 	}
 
-	ln2, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatalf("failed to listen: %v", err)
-	}
-
-	defer ln2.Close()
+	healthy.Store(true)
 
 	if err := waitForState(true, 500*time.Millisecond); err != nil {
 		t.Fatalf("failed to wait for backend to become healthy: %v", err)
 	}
-
 }
 
 func TestCheckerShutdown(t *testing.T) {

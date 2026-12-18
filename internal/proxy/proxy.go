@@ -23,13 +23,20 @@ func Proxy(src, dst net.Conn) {
 
 	_, err := io.Copy(dst, src)
 
-	if halfConn, ok := dst.(closeWriter); ok {
-		if err := halfConn.CloseWrite(); err != nil && !isClosedConnErr(err) {
-			log.Printf("CloseWrite error: %v", err)
+	if err == nil {
+		if halfConn, ok := dst.(closeWriter); ok {
+			if cwErr := halfConn.CloseWrite(); cwErr != nil && !isClosedConnErr(cwErr) {
+				log.Printf("CloseWrite error: %v", cwErr)
+			}
 		}
+
+		return
 	}
 
-	if err != nil && !isClosedConnErr(err) {
+	_ = dst.Close()
+	_ = src.Close()
+
+	if !isClosedConnErr(err) {
 		log.Printf(
 			"Copy error (%s -> %s): %v",
 			src.RemoteAddr(),

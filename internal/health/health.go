@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"log"
 	"math/rand/v2"
 	"net"
@@ -23,7 +24,26 @@ type Checker struct {
 	healthyThreshold   int
 }
 
-func NewChecker(backends []*backend.Backend, interval, timeout time.Duration, unhealthyThreshold, healthyThreshold int) *Checker {
+var (
+	ErrInvalidInterval  = errors.New("health checker interval must be greater than 0")
+	ErrInvalidTimeout   = errors.New("health checker timeout must be greater than 0")
+	ErrInvalidThreshold = errors.New("health checker thresholds must be at least 1")
+)
+
+func NewChecker(backends []*backend.Backend, interval time.Duration, timeout time.Duration, unhealthyThreshold int, healthyThreshold int) (*Checker, error) {
+
+	if interval <= 0 {
+		return nil, ErrInvalidInterval
+	}
+
+	if timeout <= 0 {
+		return nil, ErrInvalidTimeout
+	}
+
+	if unhealthyThreshold < 1 || healthyThreshold < 1 {
+		return nil, ErrInvalidThreshold
+	}
+
 	return &Checker{
 		backends: slices.Clone(backends),
 		interval: interval,
@@ -31,7 +51,7 @@ func NewChecker(backends []*backend.Backend, interval, timeout time.Duration, un
 
 		unhealthyThreshold: unhealthyThreshold,
 		healthyThreshold:   healthyThreshold,
-	}
+	}, nil
 }
 
 func (c *Checker) probe(ctx context.Context, b *backend.Backend) error {

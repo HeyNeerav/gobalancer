@@ -4,6 +4,10 @@
 
 A minimal, zero-dependency Layer-4 (TCP) load balancer built with Go's standard library.
 
+## Demo
+
+https://github.com/user-attachments/assets/18df5fb6-7067-4f2f-9ecc-65fdd9f1d837
+
 ## Quick Start
 
 Start three echo backends in separate terminals:

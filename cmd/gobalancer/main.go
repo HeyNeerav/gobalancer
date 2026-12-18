@@ -33,15 +33,15 @@ func main() {
 		log.Fatal(err)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	ch.Start(ctx)
-
 	rr, err := balancer.NewRoundRobin(backends)
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ch.Start(ctx)
 
 	srv := server.New(listenAddr, rr)
 	if err := srv.Run(ctx); err != nil {

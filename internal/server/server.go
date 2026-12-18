@@ -33,18 +33,25 @@ func New(addr string, b Balancer) *Server {
 }
 
 type connTracker struct {
-	mu    sync.Mutex
-	conns map[net.Conn]struct{}
+	mu     sync.Mutex
+	closed bool
+	conns  map[net.Conn]struct{}
 }
 
 func newConnTracker() *connTracker {
 	return &connTracker{conns: make(map[net.Conn]struct{})}
 }
 
-func (ct *connTracker) add(c net.Conn) {
+func (ct *connTracker) add(c net.Conn) bool {
 	ct.mu.Lock()
+	if ct.closed {
+		ct.mu.Unlock()
+		_ = c.Close()
+		return false
+	}
 	ct.conns[c] = struct{}{}
 	ct.mu.Unlock()
+	return true
 }
 
 func (ct *connTracker) remove(c net.Conn) {
@@ -55,12 +62,14 @@ func (ct *connTracker) remove(c net.Conn) {
 
 func (ct *connTracker) closeAll() {
 	ct.mu.Lock()
+	ct.closed = true
 
 	conns := make([]net.Conn, 0, len(ct.conns))
 	for c := range ct.conns {
 		conns = append(conns, c)
 	}
 
+	clear(ct.conns)
 	ct.mu.Unlock()
 
 	for _, c := range conns {
@@ -194,7 +203,9 @@ func isBackendDownErr(err error) bool {
 }
 
 func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Balancer) {
-	ct.add(clientConn)
+	if !ct.add(clientConn) {
+		return
+	}
 	defer ct.remove(clientConn)
 	defer clientConn.Close()
 
@@ -246,7 +257,9 @@ func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Ba
 }
 
 func handleConnection(ct *connTracker, clientConn, backendConn net.Conn) {
-	ct.add(backendConn)
+	if !ct.add(backendConn) {
+		return
+	}
 	defer ct.remove(backendConn)
 	defer backendConn.Close()
 

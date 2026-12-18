@@ -30,6 +30,35 @@ func New(addr string, b Balancer) *Server {
 	}
 }
 
+type connTracker struct {
+	mu    sync.Mutex
+	conns map[net.Conn]struct{}
+}
+
+func newConnTracker() *connTracker {
+	return &connTracker{conns: make(map[net.Conn]struct{})}
+}
+
+func (ct *connTracker) add(c net.Conn) {
+	ct.mu.Lock()
+	ct.conns[c] = struct{}{}
+	ct.mu.Unlock()
+}
+
+func (ct *connTracker) remove(c net.Conn) {
+	ct.mu.Lock()
+	delete(ct.conns, c)
+	ct.mu.Unlock()
+}
+
+func (ct *connTracker) closeAll() {
+	ct.mu.Lock()
+	for c := range ct.conns {
+		_ = c.Close()
+	}
+	ct.mu.Unlock()
+}
+
 const (
 	dialTimeout  = 2 * time.Second
 	dialAttempts = 3
@@ -46,6 +75,7 @@ var keepAliveConfig = net.KeepAliveConfig{
 
 func (s *Server) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
+	ct := newConnTracker()
 
 	lc := net.ListenConfig{
 		KeepAliveConfig: keepAliveConfig,
@@ -89,6 +119,8 @@ func (s *Server) Run(ctx context.Context) error {
 					return nil
 				case <-timer.C:
 					log.Printf("Server shutdown timed out")
+					ct.closeAll()
+					<-done
 					return nil
 				}
 			}
@@ -120,7 +152,7 @@ func (s *Server) Run(ctx context.Context) error {
 		case sem <- struct{}{}:
 			wg.Go(func() {
 				defer func() { <-sem }()
-				dialBackend(ctx, clientConn, s.balancer)
+				dialBackend(ctx, ct, clientConn, s.balancer)
 			})
 		default:
 			clientConn.Close()
@@ -143,8 +175,12 @@ func isBackendDownErr(err error) bool {
 		errors.Is(err, syscall.EHOSTDOWN)
 }
 
-func dialBackend(ctx context.Context, clientConn net.Conn, b Balancer) {
+func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Balancer) {
+	ct.add(clientConn)
+	defer ct.remove(clientConn)
 	defer clientConn.Close()
+
+	tried := make(map[string]struct{}, dialAttempts)
 
 	for range dialAttempts {
 		addr, err := b.Next()
@@ -156,6 +192,12 @@ func dialBackend(ctx context.Context, clientConn net.Conn, b Balancer) {
 			log.Printf("Backend selection error: %v", err)
 			return
 		}
+
+		if _, ok := tried[addr]; ok {
+			continue
+		}
+
+		tried[addr] = struct{}{}
 
 		d := net.Dialer{
 			Timeout:         dialTimeout,
@@ -175,18 +217,19 @@ func dialBackend(ctx context.Context, clientConn net.Conn, b Balancer) {
 				log.Printf("Marking backend %s as unhealthy", addr)
 				b.MarkUnhealthy(addr)
 			}
-
 			continue
 		}
 
-		handleConnection(clientConn, backendConn)
+		handleConnection(ct, clientConn, backendConn)
 		return
 	}
 
 	log.Printf("No available backend for client %s", clientConn.RemoteAddr())
 }
 
-func handleConnection(clientConn, backendConn net.Conn) {
+func handleConnection(ct *connTracker, clientConn, backendConn net.Conn) {
+	ct.add(backendConn)
+	defer ct.remove(backendConn)
 	defer backendConn.Close()
 
 	var wg sync.WaitGroup

@@ -53,10 +53,17 @@ func (ct *connTracker) remove(c net.Conn) {
 
 func (ct *connTracker) closeAll() {
 	ct.mu.Lock()
+
+	conns := make([]net.Conn, 0, len(ct.conns))
 	for c := range ct.conns {
+		conns = append(conns, c)
+	}
+
+	ct.mu.Unlock()
+
+	for _, c := range conns {
 		_ = c.Close()
 	}
-	ct.mu.Unlock()
 }
 
 const (

@@ -44,7 +44,7 @@ func (f *fakeBalancer) markedList() []string {
 	return out
 }
 
-func getFreeAddr(t *testing.T) string {
+func getClosedAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -79,32 +79,63 @@ func startEchoBackend(t *testing.T) string {
 	return ln.Addr().String()
 }
 
-func waitForServer(t *testing.T, addr string) net.Conn {
+func startServer(t *testing.T, b Balancer, shutdownWait time.Duration) (string, context.CancelFunc, <-chan error) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+
+	srv := New(ln.Addr().String(), b)
+	if shutdownWait > 0 {
+		srv.shutdownWait = shutdownWait
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.Serve(ctx, ln)
+	}()
+
+	return ln.Addr().String(), cancel, errCh
+}
+
+func waitForShutdown(t *testing.T, errCh <-chan error) {
+	t.Helper()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("server returned error: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("server did not shut down in time")
+	}
+}
+
+func waitForListenerClosed(t *testing.T, addr string) {
 	t.Helper()
 	deadline := time.Now().Add(1 * time.Second)
 	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 50*time.Millisecond)
-		if err == nil {
-			return conn
+		conn, err := net.DialTimeout("tcp", addr, 20*time.Millisecond)
+		if err != nil {
+			return
 		}
-		time.Sleep(10 * time.Millisecond)
+		_ = conn.Close()
+		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("server on %s did not accept connections in time", addr)
-	return nil
+	t.Fatalf("listener on %s still accepting connections after cancel", addr)
 }
 
 func TestServerEchoRoundTrip(t *testing.T) {
 	backendAddr := startEchoBackend(t)
-	serverAddr := getFreeAddr(t)
+	serverAddr, cancel, errCh := startServer(t, &fakeBalancer{addrs: []string{backendAddr}}, 0)
 
-	srv := New(serverAddr, &fakeBalancer{addrs: []string{backendAddr}})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Run(ctx) }()
-
-	conn := waitForServer(t, serverAddr)
+	conn, err := net.DialTimeout("tcp", serverAddr, 1*time.Second)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
 	defer conn.Close()
 
 	want := "hello gobalancer"
@@ -122,34 +153,23 @@ func TestServerEchoRoundTrip(t *testing.T) {
 
 	_ = conn.Close()
 	cancel()
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Fatalf("server returned error: %v", err)
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("server did not shut down in time")
-	}
+	waitForShutdown(t, errCh)
 }
 
 func TestServerSkipsDuplicatesAndMarksUnhealthy(t *testing.T) {
-	deadAddr := getFreeAddr(t)
+	deadAddr := getClosedAddr(t)
 	healthyAddr := startEchoBackend(t)
-	serverAddr := getFreeAddr(t)
 
 	fb := &fakeBalancer{
 		addrs: []string{deadAddr, deadAddr, deadAddr, healthyAddr},
 	}
 
-	srv := New(serverAddr, fb)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	serverAddr, cancel, errCh := startServer(t, fb, 0)
 
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Run(ctx) }()
-
-	conn := waitForServer(t, serverAddr)
+	conn, err := net.DialTimeout("tcp", serverAddr, 1*time.Second)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
 	defer conn.Close()
 
 	msg := "failover works"
@@ -172,39 +192,120 @@ func TestServerSkipsDuplicatesAndMarksUnhealthy(t *testing.T) {
 
 	_ = conn.Close()
 	cancel()
-
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Fatalf("server returned error: %v", err)
-		}
-	case <-time.After(1 * time.Second):
-		t.Fatal("server did not shut down in time")
-	}
+	waitForShutdown(t, errCh)
 }
 
-func TestServerGracefulShutdown(t *testing.T) {
-	backendAddr := startEchoBackend(t)
-	serverAddr := getFreeAddr(t)
+func TestServerGracefulShutdownDrainsInFlight(t *testing.T) {
+	received := make(chan struct{})
+	release := make(chan struct{})
+	msg := "in-flight data"
 
-	srv := New(serverAddr, &fakeBalancer{addrs: []string{backendAddr}})
-	ctx, cancel := context.WithCancel(t.Context())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to start backend: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
 
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Run(ctx) }()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
 
-	conn := waitForServer(t, serverAddr)
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(conn, buf); err != nil {
+			return
+		}
+		close(received)
+		<-release
+		_, _ = conn.Write(buf)
+	}()
+
+	serverAddr, cancel, errCh := startServer(t, &fakeBalancer{addrs: []string{ln.Addr().String()}}, 2*time.Second)
+
+	conn, err := net.DialTimeout("tcp", serverAddr, 1*time.Second)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	if _, err := conn.Write([]byte(msg)); err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	select {
+	case <-received:
+	case <-time.After(1 * time.Second):
+		t.Fatal("backend did not receive in-flight data")
+	}
 
 	cancel()
-	time.Sleep(20 * time.Millisecond)
-	_ = conn.Close()
+	waitForListenerClosed(t, serverAddr)
 
 	select {
 	case err := <-errCh:
+		t.Fatalf("server exited before in-flight connection drained: %v", err)
+	default:
+	}
+
+	close(release)
+
+	buf := make([]byte, len(msg))
+	if _, err := io.ReadFull(conn, buf); err != nil {
+		t.Fatalf("failed to read drained response: %v", err)
+	}
+	if string(buf) != msg {
+		t.Fatalf("got %q, want %q", string(buf), msg)
+	}
+
+	_ = conn.Close()
+	waitForShutdown(t, errCh)
+}
+
+func TestServerGracefulShutdownTimeoutForceCloses(t *testing.T) {
+	accepted := make(chan struct{})
+	backendDone := make(chan struct{})
+	t.Cleanup(func() { close(backendDone) })
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to start backend: %v", err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		conn, err := ln.Accept()
 		if err != nil {
-			t.Fatalf("expected nil error on shutdown, got %v", err)
+			return
 		}
+		defer conn.Close()
+		close(accepted)
+		<-backendDone
+	}()
+
+	serverAddr, cancel, errCh := startServer(t, &fakeBalancer{addrs: []string{ln.Addr().String()}}, 50*time.Millisecond)
+
+	conn, err := net.DialTimeout("tcp", serverAddr, 1*time.Second)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	select {
+	case <-accepted:
 	case <-time.After(1 * time.Second):
-		t.Fatal("server did not drain and exit within 1s")
+		t.Fatal("backend did not accept connection")
+	}
+
+	cancel()
+	waitForShutdown(t, errCh)
+
+	if err := conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond)); err != nil {
+		t.Fatalf("failed to set read deadline: %v", err)
+	}
+	buf := make([]byte, 1)
+	if _, err := conn.Read(buf); err == nil {
+		t.Fatal("expected hung client connection to be closed after shutdown timeout")
 	}
 }

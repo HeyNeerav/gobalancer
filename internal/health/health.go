@@ -22,6 +22,8 @@ type Checker struct {
 
 	unhealthyThreshold int
 	healthyThreshold   int
+
+	probeFn func(ctx context.Context, b *backend.Backend) error
 }
 
 var (
@@ -78,7 +80,11 @@ func (c *Checker) monitor(ctx context.Context, b *backend.Backend) {
 	var failures, successes int
 
 	check := func() {
-		err := c.probe(ctx, b)
+		probe := c.probe
+		if c.probeFn != nil {
+			probe = c.probeFn
+		}
+		err := probe(ctx, b)
 		if err != nil {
 
 			if ctx.Err() != nil {

@@ -182,7 +182,7 @@ func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Ba
 
 	tried := make(map[string]struct{}, dialAttempts)
 
-	for range dialAttempts {
+	for picks := 0; picks < dialAttempts*3 && len(tried) < dialAttempts; picks++ {
 		addr, err := b.Next()
 
 		if err != nil {

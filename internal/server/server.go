@@ -19,14 +19,16 @@ type Balancer interface {
 }
 
 type Server struct {
-	addr     string
-	balancer Balancer
+	addr         string
+	balancer     Balancer
+	shutdownWait time.Duration
 }
 
 func New(addr string, b Balancer) *Server {
 	return &Server{
-		addr:     addr,
-		balancer: b,
+		addr:         addr,
+		balancer:     b,
+		shutdownWait: defaultShutdownWait,
 	}
 }
 
@@ -67,10 +69,10 @@ func (ct *connTracker) closeAll() {
 }
 
 const (
-	dialTimeout  = 2 * time.Second
-	dialAttempts = 3
-	shutdownWait = 10 * time.Second
-	initialDelay = 5 * time.Millisecond
+	dialTimeout         = 2 * time.Second
+	dialAttempts        = 3
+	defaultShutdownWait = 10 * time.Second
+	initialDelay        = 5 * time.Millisecond
 )
 
 var keepAliveConfig = net.KeepAliveConfig{
@@ -81,9 +83,6 @@ var keepAliveConfig = net.KeepAliveConfig{
 }
 
 func (s *Server) Run(ctx context.Context) error {
-	var wg sync.WaitGroup
-	ct := newConnTracker()
-
 	lc := net.ListenConfig{
 		KeepAliveConfig: keepAliveConfig,
 	}
@@ -91,6 +90,18 @@ func (s *Server) Run(ctx context.Context) error {
 	ln, err := lc.Listen(ctx, "tcp", s.addr)
 	if err != nil {
 		return err
+	}
+
+	return s.Serve(ctx, ln)
+}
+
+func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
+	var wg sync.WaitGroup
+	ct := newConnTracker()
+
+	wait := s.shutdownWait
+	if wait <= 0 {
+		wait = defaultShutdownWait
 	}
 
 	go func() {
@@ -117,7 +128,7 @@ func (s *Server) Run(ctx context.Context) error {
 					close(done)
 				}()
 
-				timer := time.NewTimer(shutdownWait)
+				timer := time.NewTimer(wait)
 				defer timer.Stop()
 
 				select {

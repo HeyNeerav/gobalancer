@@ -3,7 +3,7 @@ package proxy
 import (
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net"
 	"syscall"
 )
@@ -26,7 +26,7 @@ func Proxy(src, dst net.Conn) {
 	if err == nil {
 		if halfConn, ok := dst.(closeWriter); ok {
 			if cwErr := halfConn.CloseWrite(); cwErr != nil && !isClosedConnErr(cwErr) {
-				log.Printf("CloseWrite error: %v", cwErr)
+				slog.Warn("CloseWrite error", "error", cwErr)
 			}
 		}
 
@@ -37,11 +37,11 @@ func Proxy(src, dst net.Conn) {
 	_ = src.Close()
 
 	if !isClosedConnErr(err) {
-		log.Printf(
-			"Copy error (%s -> %s): %v",
-			src.RemoteAddr(),
-			dst.RemoteAddr(),
-			err,
+		slog.Error(
+			"Copy error",
+			"src", src.RemoteAddr(),
+			"dst", dst.RemoteAddr(),
+			"error", err,
 		)
 	}
 }

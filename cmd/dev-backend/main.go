@@ -4,14 +4,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net"
+	"os"
 )
 
 func handleConnection(conn net.Conn, prefix string) {
 	defer conn.Close()
 
-	log.Printf("Accepted connection from %s", conn.RemoteAddr().String())
+	slog.Info("Accepted connection", "remote_addr", conn.RemoteAddr().String())
 
 	buff := make([]byte, 1024)
 
@@ -22,14 +23,14 @@ func handleConnection(conn net.Conn, prefix string) {
 			message := append([]byte(prefix), buff[:n]...)
 			_, writeErr := conn.Write(message)
 			if writeErr != nil {
-				log.Printf("Server write error: %v", writeErr)
+				slog.Error("Server write error", "error", writeErr)
 				return
 			}
 		}
 
 		if err != nil {
 			if err != io.EOF {
-				log.Printf("Read error: %v", err)
+				slog.Error("Read error", "error", err)
 			}
 			return
 		}
@@ -42,22 +43,22 @@ func main() {
 	flag.Parse()
 
 	prefix := fmt.Sprintf("Backend %d: ", *id)
+	slog.SetDefault(slog.Default().With("backend_id", *id))
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("Failed to listen", "error", err)
+		os.Exit(1)
 	}
 
-	log.SetPrefix(prefix)
-
-	log.Printf("Listening on %s", ln.Addr().String())
+	slog.Info("Listening", "addr", ln.Addr().String())
 
 	defer ln.Close()
 
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			log.Println("Error:", err)
+			slog.Error("Accept error", "error", err)
 			continue
 		}
 

@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net"
 	"sync"
 	"syscall"
@@ -95,13 +95,13 @@ func (s *Server) Run(ctx context.Context) error {
 
 	go func() {
 		<-ctx.Done()
-		log.Printf("Shutting down server on %s", ln.Addr())
+		slog.Info("Shutting down server", "addr", ln.Addr())
 		ln.Close()
 	}()
 
 	defer ln.Close()
 
-	log.Printf("Listening on %s", ln.Addr())
+	slog.Info("Listening", "addr", ln.Addr())
 
 	sem := make(chan struct{}, 100)
 	var tempDelay time.Duration
@@ -122,10 +122,10 @@ func (s *Server) Run(ctx context.Context) error {
 
 				select {
 				case <-done:
-					log.Printf("Server shutdown complete")
+					slog.Info("Server shutdown complete")
 					return nil
 				case <-timer.C:
-					log.Printf("Server shutdown timed out")
+					slog.Warn("Server shutdown timed out")
 					ct.closeAll()
 					<-done
 					return nil
@@ -140,7 +140,7 @@ func (s *Server) Run(ctx context.Context) error {
 
 			tempDelay = min(tempDelay, 1*time.Second)
 
-			log.Printf("Accept error: %v", err)
+			slog.Error("Accept error", "error", err)
 
 			timer := time.NewTimer(tempDelay)
 
@@ -163,7 +163,7 @@ func (s *Server) Run(ctx context.Context) error {
 			})
 		default:
 			clientConn.Close()
-			log.Printf("Too many concurrent connections, rejecting client %s", clientConn.RemoteAddr())
+			slog.Warn("Too many concurrent connections, rejecting client", "remote_addr", clientConn.RemoteAddr())
 		}
 	}
 
@@ -196,7 +196,7 @@ func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Ba
 			if errors.Is(err, balancer.ErrNoBackends) {
 				break
 			}
-			log.Printf("Backend selection error: %v", err)
+			slog.Error("Backend selection error", "error", err)
 			return
 		}
 
@@ -218,10 +218,10 @@ func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Ba
 				return
 			}
 
-			log.Printf("Connection to backend %s failed: %v", addr, err)
+			slog.Warn("Connection to backend failed", "addr", addr, "error", err)
 
 			if isBackendDownErr(err) {
-				log.Printf("Marking backend %s as unhealthy", addr)
+				slog.Warn("Marking backend as unhealthy", "addr", addr)
 				b.MarkUnhealthy(addr)
 			}
 			continue
@@ -231,7 +231,7 @@ func dialBackend(ctx context.Context, ct *connTracker, clientConn net.Conn, b Ba
 		return
 	}
 
-	log.Printf("No available backend for client %s", clientConn.RemoteAddr())
+	slog.Error("No available backend for client", "remote_addr", clientConn.RemoteAddr())
 }
 
 func handleConnection(ct *connTracker, clientConn, backendConn net.Conn) {

@@ -3,7 +3,7 @@ package health
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -89,7 +89,7 @@ func (c *Checker) monitor(ctx context.Context, b *backend.Backend) {
 			successes = 0
 
 			if failures >= c.unhealthyThreshold && b.Alive.Swap(false) {
-				log.Printf("Backend %s is down: %v", b.Addr, err)
+				slog.Warn("Backend is down", "addr", b.Addr, "error", err)
 			}
 
 			return
@@ -98,7 +98,7 @@ func (c *Checker) monitor(ctx context.Context, b *backend.Backend) {
 		successes++
 
 		if successes >= c.healthyThreshold && !b.Alive.Swap(true) {
-			log.Printf("Backend %s is up", b.Addr)
+			slog.Info("Backend is up", "addr", b.Addr)
 		}
 	}
 

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strconv"
@@ -30,12 +30,14 @@ func main() {
 
 	ch, err := health.NewChecker(backends, 5*time.Second, 2*time.Second, 3, 2)
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("Failed to create health checker", "error", err)
+		os.Exit(1)
 	}
 
 	rr, err := balancer.NewRoundRobin(backends)
 	if err != nil {
-		log.Fatal(err)
+		slog.Error("Failed to create round-robin balancer", "error", err)
+		os.Exit(1)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -45,12 +47,12 @@ func main() {
 
 	srv := server.New(listenAddr, rr)
 	if err := srv.Run(ctx); err != nil {
-		log.Printf("Server error: %v", err)
+		slog.Error("Server error", "error", err)
 		stop()
 		ch.Wait()
 		os.Exit(1)
 	}
 
 	ch.Wait()
-	log.Println("Shutdown Completed")
+	slog.Info("Shutdown completed")
 }

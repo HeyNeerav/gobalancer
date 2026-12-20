@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 )
 
@@ -37,21 +38,44 @@ func handleConnection(conn net.Conn, prefix string) {
 	}
 }
 
+func runHTTP(addr string, id, port int) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		slog.Info("Handled HTTP request", "method", r.Method, "path", r.URL.Path, "remote_addr", r.RemoteAddr)
+		w.Header().Set("X-Backend-ID", fmt.Sprintf("%d", id))
+		fmt.Fprintf(w, "Backend %d (:%d)\n", id, port)
+	})
+
+	slog.Info("Listening (HTTP)", "addr", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		slog.Error("HTTP server error", "error", err)
+		os.Exit(1)
+	}
+}
+
 func main() {
 	id := flag.Int("id", 1, "Backend server ID")
 	port := flag.Int("p", 1235, "Port to listen on")
+	httpMode := flag.Bool("http", false, "Run as HTTP server instead of raw TCP echo")
 	flag.Parse()
 
-	prefix := fmt.Sprintf("Backend %d: ", *id)
 	slog.SetDefault(slog.Default().With("backend_id", *id))
+	addr := fmt.Sprintf(":%d", *port)
 
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
+	if *httpMode {
+		runHTTP(addr, *id, *port)
+		return
+	}
+
+	prefix := fmt.Sprintf("Backend %d: ", *id)
+
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		slog.Error("Failed to listen", "error", err)
 		os.Exit(1)
 	}
 
-	slog.Info("Listening", "addr", ln.Addr().String())
+	slog.Info("Listening (TCP)", "addr", ln.Addr().String())
 
 	defer ln.Close()
 

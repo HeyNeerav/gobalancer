@@ -60,6 +60,21 @@ flowchart LR
 - `internal/proxy` — bidirectional `io.Copy` with `CloseWrite` half-close handling
 - `internal/server` — listener, accept loop backoff, semaphore cap, retries, and graceful shutdown
 
+## Benchmarks (Vegeta)
+
+Tested locally on loopback (`127.0.0.1:1234`) against 3 backend HTTP servers with HTTP keep-alive disabled (`-keepalive=false`) so every request forces a fresh TCP connection through the proxy.
+
+| Scenario | Command Flags | Requests | Success | Throughput | p50 | p95 | p99 | Max |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Baseline** | `-rate=50 -duration=10s` | 500 | 100.00% | 50.09 RPS | 1.86ms | 2.42ms | 2.82ms | 4.43ms |
+| **High Load** | `-rate=1500 -duration=5s` | 7,500 | 100.00% | 1,499.88 RPS | 0.60ms | 2.15ms | 4.09ms | 20.58ms |
+| **Mid-Run Failover** *(1 backend killed)* | `-rate=100 -duration=15s` | 1,500 | 99.93% | 99.99 RPS | 1.78ms | 2.37ms | 2.92ms | 8.28ms |
+
+**Round-Robin Distribution** (`-rate=50 -duration=10s`, 500 total requests):
+- Backend 1 (`:1235`): **167**
+- Backend 2 (`:1236`): **166**
+- Backend 3 (`:1237`): **167**
+
 ## Key Decisions & Tradeoffs
 
 | Area | Decision | Tradeoff |
